@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WMS Command Center - Navegação 3D Sincronizada</title>
+    <!-- Tailwind CSS para design ágil e responsivo -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Papel de parede quadriculado estilo blueprint claro */
+        .blueprint-bg {
+            background-color: #f8fafc;
+            background-image: 
+                linear-gradient(rgba(14, 165, 233, 0.08) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(14, 165, 233, 0.08) 1px, transparent 1px);
+            background-size: 24px 24px;
+        }
+
+        /* Transição suave para blocos */
+        .bloco-item {
+            transition: border-color 0.3s, background-color 0.3s, box-shadow 0.3s;
+            transform-style: preserve-3d;
+        }
+
+        /* Destaques de blocos customizados para o tema claro */
+        .bloco-highlight-cyan {
+            border-color: #06b6d4 !important;
+            background-color: rgba(6, 182, 212, 0.15) !important;
+            color: #0891b2 !important;
+            font-weight: 700;
+        }
+
+        .bloco-highlight-emerald {
+            border-color: #10b981 !important;
+            background-color: rgba(16, 185, 129, 0.15) !important;
+            color: #059669 !important;
+            font-weight: 700;
+        }
+
+        /* Prateleiras físicas no painel micro */
+        .rack-cell {
+            background: #f1f5f9;
+            border-bottom: 3px solid #cbd5e1;
+            transition: all 0.3s ease;
+        }
+
+        .apt-highlight {
+            background: #e0f2fe !important;
+            border-bottom: 3px solid #0ea5e9 !important;
+            box-shadow: inset 0 0 12px rgba(14, 165, 233, 0.2);
+        }
+
+        /* --- Estilos da Perspectiva 3D Livre --- */
+        .map-viewport {
+            perspective: 1500px;
+            overflow: hidden;
+            position: relative;
+            background-color: #f1f5f9;
+            user-select: none;
+            cursor: grab;
+        }
+        
+        .map-viewport:active {
+            cursor: grabbing;
+        }
+
+        /* Container que sofre a rotação e arrasto */
+        .map-container-inner {
+            transform-style: preserve-3d;
+            transition: transform 0.1s ease-out;
+            transform-origin: center center;
+            position: relative;
+            width: 100%;
+            max-width: 700px;
+        }
+
+        /* Altura virtual nos blocos quando em 3D */
+        .mode-3d .bloco-item {
+            transform: translateZ(10px);
+            box-shadow: 
+                -1px 1px 0px #cbd5e1, 
+                -2px 2px 0px #cbd5e1, 
+                -3px 3px 0px #cbd5e1,
+                -4px 4px 6px rgba(0, 0, 0, 0.08);
+        }
+
+        /* Altura virtual ativa nos blocos selecionados */
+        .mode-3d .bloco-item.bloco-highlight-cyan {
+            transform: translateZ(22px) scale(1.02);
+            box-shadow: 
+                -1px 1px 0px #0891b2, 
+                -2px 2px 0px #0891b2, 
+                -3px 3px 0px #0891b2, 
+                -4px 4px 0px #0891b2,
+                -6px 6px 12px rgba(6, 182, 212, 0.25) !important;
+        }
+
+        .mode-3d .bloco-item.bloco-highlight-emerald {
+            transform: translateZ(22px) scale(1.02);
+            box-shadow: 
+                -1px 1px 0px #059669, 
+                -2px 2px 0px #059669, 
+                -3px 3px 0px #059669, 
+                -4px 4px 0px #059669,
+                -6px 6px 12px rgba(16, 185, 129, 0.25) !important;
+        }
+
+        /* Marcadores no Espaço 3D */
+        .operador-badge {
+            transform-style: preserve-3d;
+            animation: bobbing 2s infinite ease-in-out;
+            transition: transform 0.1s ease;
+        }
+
+        @keyframes bobbing {
+            0%, 100% { transform: translateZ(15px) translateY(0); }
+            50% { transform: translateZ(22px) translateY(-3px); }
+        }
+
+        /* SVG de Rota agora vive DENTRO do container rotativo */
+        .route-svg {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 5;
+            transform-style: preserve-3d;
+        }
+
+        /* Estilo da linha de rota animada */
+        .route-line {
+            stroke-dasharray: 8, 6;
+            animation: dash 25s linear infinite;
+        }
+
+        @keyframes dash {
+            to {
+                stroke-dashoffset: -1000;
+            }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans min-h-screen p-4 md:p-6 flex flex-col gap-6">
+
+    <!-- Header -->
+    <header class="bg-white border border-slate-200 p-4 rounded-xl shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+            <div class="p-2 bg-indigo-50 text-indigo-600 rounded-lg border border-indigo-100 text-xl shadow-inner">🎯</div>
+            <div>
+                <h1 class="text-xl font-bold text-slate-900 tracking-tight">WMS NEXUS NAVIGATION</h1>
+                <p class="text-[10px] text-slate-500 uppercase tracking-widest font-semibold font-mono">Orientação de Operadores e Rotas Tridimensionais</p>
+            </div>
+        </div>
+        <div class="flex items-center gap-4">
+            <div class="flex items-center gap-2">
+                <span class="relative flex h-2 w-2">
+                    <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                    <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                </span>
+                <span class="text-xs font-mono bg-slate-100 px-3 py-1 rounded-full border border-slate-200 text-slate-600 font-semibold">
+                    GPS INTERNO OPERACIONAL ATIVO
+                </span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        
+        <!-- Left Panel: Search & Info -->
+        <div class="flex flex-col gap-6">
+            
+            <!-- Search Widget -->
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm z-30">
+                <h2 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-4 flex items-center gap-2">
+                    <span class="w-2 h-2 bg-slate-300 rounded-full"></span> 01. Localizar Equipamento
+                </h2>
+                
+                <div class="relative">
+                    <input type="text" id="searchInput" placeholder="DIGITE A MARCA OU ENDEREÇO..." 
+                        class="w-full pl-4 pr-10 py-3 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-800 font-mono focus:outline-none focus:border-indigo-500 focus:bg-white uppercase placeholder-slate-400 transition-all duration-200 shadow-inner"
+                        oninput="doSearch(this.value)">
+                    <span class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">🔍</span>
+                </div>
+
+                <!-- Dropdown de resultados -->
+                <div id="resultsDropdown" class="mt-2 bg-white border border-slate-200 rounded-lg shadow-lg overflow-hidden hidden max-h-60 overflow-y-auto z-50 relative">
+                    <!-- Gerado dinamicamente -->
+                </div>
+            </div>
+
+            <!-- Address & Route HUD -->
+            <div id="hud-panel" class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm hidden flex flex-col gap-4">
+                <div>
+                    <h2 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3 flex items-center gap-2">
+                        <span class="w-2 h-2 bg-indigo-500 rounded-full"></span> 02. Informações de Destino
+                    </h2>
+                    
+                    <div class="flex justify-between items-start border-b border-slate-100 pb-3">
+                        <div>
+                            <h3 id="hud-name" class="font-bold text-lg text-slate-900">--</h3>
+                            <p id="hud-sector" class="text-xs font-semibold text-slate-500 uppercase">--</p>
+                        </div>
+                        <span id="hud-address" class="bg-indigo-50 px-3 py-1 rounded text-xs font-mono font-bold border border-indigo-100 text-indigo-700 shadow-sm">--</span>
+                    </div>
+                </div>
+
+                <!-- Decoded Address -->
+                <div class="grid grid-cols-2 gap-2 font-mono text-xs">
+                    <div class="bg-slate-50 p-2.5 border border-slate-200 rounded">
+                        <span class="block text-[9px] text-slate-400 uppercase font-semibold">Rua</span>
+                        <span id="dec-rua" class="font-bold text-slate-800 text-base">--</span>
+                    </div>
+                    <div class="bg-slate-50 p-2.5 border border-slate-200 rounded">
+                        <span class="block text-[9px] text-slate-400 uppercase font-semibold">Bloco</span>
+                        <span id="dec-bloco" class="font-bold text-slate-800 text-base">--</span>
+                    </div>
+                    <div class="bg-slate-50 p-2.5 border border-slate-200 rounded">
+                        <span class="block text-[9px] text-slate-400 uppercase font-semibold">Prateleira</span>
+                        <span id="dec-prat" class="font-bold text-slate-800 text-base">--</span>
+                    </div>
+                    <div class="bg-slate-50 p-2.5 border border-slate-200 rounded">
+                        <span class="block text-[9px] text-slate-400 uppercase font-semibold">Andar</span>
+                        <span id="dec-andar" class="font-bold text-slate-800 text-base">--</span>
+                    </div>
+                    <div class="bg-indigo-600 p-3 border border-indigo-700 rounded col-span-2 flex justify-between items-center text-white shadow">
+                        <div>
+                            <span class="block text-[9px] text-indigo-100 uppercase font-semibold">Posição (Apt)</span>
+                            <span id="dec-apt" class="font-bold text-white text-lg">--</span>
+                        </div>
+                        <span class="text-2xl drop-shadow">📍</span>
+                    </div>
+                </div>
+
+                <!-- Guia de Rota e Direção -->
+                <div class="bg-indigo-50 border border-indigo-100 rounded-xl p-4 flex flex-col gap-2">
+                    <h3 class="text-xs font-bold text-indigo-900 uppercase tracking-wider flex items-center gap-1.5">
+                        <span>🗺️</span> ROTEIRO DE CORES (SIGA AS SETAS)
+                    </h3>
+                    <div id="route-instructions" class="text-xs text-indigo-950 font-sans leading-relaxed space-y-2">
+                        <!-- Gerado dinamicamente com base na rota do produto -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Default Help Panel -->
+            <div id="help-panel" class="bg-white p-5 rounded-xl border border-slate-200 text-center py-10 shadow-sm">
+                <p class="text-4xl mb-3">🚶‍♂️</p>
+                <h3 class="font-bold text-slate-700">Painel de Navegação</h3>
+                <p class="text-xs text-slate-400 mt-2 max-w-xs mx-auto">Digite um produto no campo de buscas acima para mapear o melhor caminho físico dentro do galpão.</p>
+            </div>
+
+        </div>
+
+        <!-- Right Panel: Visual Maps -->
+        <div class="lg:col-span-2 flex flex-col gap-6">
+            
+            <!-- Map 1: Macro View (Top Down / 3D Isometric Interativo) -->
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm overflow-hidden relative">
+                
+                <!-- Controls and Viewport Mode Switch -->
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-3">
+                    <div>
+                        <h2 class="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-2">
+                            <span class="w-2 h-2 bg-indigo-500 rounded-full"></span> 03. Mapa do Armazém com Rota Perfeita 3D
+                        </h2>
+                        <span id="control-hint" class="text-[10px] text-slate-400 font-mono">Dica: No modo 3D, arraste a tela para girar e ver a rota de qualquer ângulo!</span>
+                    </div>
+                    
+                    <!-- Toggle Switch 2D/3D & Reset Button -->
+                    <div class="flex items-center gap-2">
+                        <button onclick="resetCamera()" id="btn-reset-cam" title="Reiniciar Ângulo de Câmera"
+                            class="p-2 rounded-lg border border-slate-200 text-xs bg-slate-50 hover:bg-slate-100 text-slate-500 hover:text-slate-700 hidden font-mono font-bold transition-all shadow-sm">
+                            ↺ CORRIGIR CÂMERA
+                        </button>
+                        
+                        <div class="bg-slate-100 p-1 rounded-lg border border-slate-200 flex items-center gap-1 shadow-inner">
+                            <button onclick="setMapMode('2d')" id="btn-2d" 
+                                class="px-3 py-1.5 rounded-md text-[11px] font-bold tracking-wider font-mono transition-all duration-200 bg-white text-indigo-600 shadow-sm border border-slate-200/50">
+                                2D
+                            </button>
+                            <button onclick="setMapMode('3d')" id="btn-3d" 
+                                class="px-3 py-1.5 rounded-md text-[11px] font-bold tracking-wider font-mono transition-all duration-200 text-slate-400 hover:text-slate-600">
+                                3D
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Interactive Viewport -->
+                <div class="blueprint-bg rounded-xl border border-slate-200 flex flex-col map-viewport mode-2d h-[460px] justify-center items-center relative" id="viewport-map">
+                    
+                    <!-- Container Interno do Mapa (Que rotaciona) -->
+                    <div class="map-container-inner p-6 transition-transform duration-100 ease-out" id="macro-map">
+                        
+                        <!-- SVG para Rota Direcional (Dentro do container de rotação!) -->
+                        <svg class="route-svg" id="routeSvg">
+                            <defs>
+                                <marker id="arrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                                    <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#4f46e5" />
+                                </marker>
+                            </defs>
+                            <!-- Linha de Rota Principal -->
+                            <path id="routePath" d="" fill="none" stroke="#4f46e5" stroke-width="3.5" class="route-line" marker-end="url(#arrow)" />
+                        </svg>
+
+                        <!-- Ponto Inicial: Operador 👤 (Dentro do container de rotação!) -->
+                        <div id="marker-operator" class="absolute z-30 flex items-center gap-1.5 bg-indigo-600 text-white font-mono text-[9px] font-bold px-2.5 py-1.5 rounded-full border border-white shadow-lg operador-badge" style="left: 12px; bottom: 12px;">
+                            <span>👤</span>
+                            <span>OPERADOR (INÍCIO)</span>
+                        </div>
+
+                        <!-- Ruas geradas dinamicamente pelo JavaScript -->
+                        <div id="ruas-container">
+                            <!-- Injetado pelo JS -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Map Footer Legends -->
+                <div class="flex flex-wrap gap-4 text-[10px] font-mono mt-3 px-1 border-t border-slate-100 pt-3">
+                    <div class="flex items-center gap-1.5"><div class="w-2.5 h-2.5 bg-indigo-600 rounded-full"></div><span class="text-slate-500 font-bold">OPERADOR</span></div>
+                    <div class="flex items-center gap-1.5"><div class="w-3 h-0.5 bg-indigo-500 border-t-2 border-dashed"></div><span class="text-slate-500">TRAJETO GUIADO (DIREÇÃO DA ROTA)</span></div>
+                    <div class="flex items-center gap-1.5"><div class="w-2.5 h-2.5 bg-cyan-400 rounded-sm border border-cyan-500"></div><span class="text-slate-500">CORREDOR IMPRESSORAS</span></div>
+                    <div class="flex items-center gap-1.5"><div class="w-2.5 h-2.5 bg-emerald-400 rounded-sm border border-emerald-500"></div><span class="text-slate-500">CORREDOR COMPUTADORES</span></div>
+                </div>
+            </div>
+
+            <!-- Map 2: Micro View (Frontal Rack Shelf) -->
+            <div class="bg-white p-5 rounded-xl border border-slate-200 relative overflow-hidden shadow-sm">
+                
+                <!-- Locked / Waiting Overlay -->
+                <div id="rack-overlay" class="absolute inset-0 bg-slate-50/90 backdrop-blur-[2px] z-20 flex flex-col items-center justify-center transition-opacity duration-300">
+                    <div class="p-3 bg-white border border-slate-200 rounded-xl shadow-md text-center max-w-sm">
+                        <p class="text-2xl mb-1">📦</p>
+                        <p class="text-[11px] font-mono font-bold text-slate-500 tracking-wider">SELECIONE UM PRODUTO PARA LOCALIZAR A PRATELEIRA</p>
+                    </div>
+                </div>
+
+                <div class="flex justify-between items-center mb-4">
+                    <div>
+                        <h2 class="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-2">
+                            <span class="w-2 h-2 bg-amber-500 rounded-full"></span> 04. Localização Vertical na Estante (Vista Frontal)
+                        </h2>
+                        <p id="rack-sub" class="text-[10px] text-slate-500 font-mono mt-1 font-bold uppercase">RUA -- | BLOCO -- | PRAT --</p>
+                    </div>
+                </div>
+
+                <!-- Shelf Rack Grid -->
+                <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 relative">
+                    <div class="grid grid-cols-6 gap-3" id="rack-grid">
+                        <!-- 24 caixas de prateleira geradas aqui -->
+                    </div>
+                    <!-- Footer Labels -->
+                    <div class="flex justify-between text-[9px] font-mono text-slate-400 font-bold mt-3 px-1">
+                        <span>APT 01</span><span>APT 02</span><span>APT 03</span><span>APT 04</span><span>APT 05</span><span>APT 06</span>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+    </div>
+
+    <!-- Script Logic -->
+    <script>
+        // Banco de dados de endereços da sua lista
+        const items = [
+            { brand: 'EPSON', sector: 'Impressoras', address: 'R1 - B2 - B - 1 - 04' },
+            { brand: 'SAMSUNG', sector: 'Impressoras', address: 'R2 - B1 - B - 4 - 02' },
+            { brand: 'HP', sector: 'Impressoras', address: 'R2 - B2 - A - 2 - 04' },
+            { brand: 'LG', sector: 'Impressoras', address: 'R3 - B2 - B - 3 - 03' },
+            { brand: 'SAMSUNG', sector: 'Computadores', address: 'R1 - B2 - A - 4 - 04' },
+            { brand: 'HP', sector: 'Computadores', address: 'R2 - B2 - B - 2 - 04' },
+            { brand: 'LG', sector: 'Computadores', address: 'R3 - B1 - A - 3 - 03' },
+            { brand: 'EPSON', sector: 'Computadores', address: 'R3 - B3 - B - 1 - 04' }
+        ];
+
+        // Processar os itens para facilitar a busca e navegação
+        const processedItems = items.map((item, index) => {
+            const parts = item.address.split('-').map(x => x.trim());
+            return {
+                ...item,
+                id: index,
+                searchKey: `${item.brand} ${item.sector} ${item.address}`.toLowerCase(),
+                parsed: {
+                    rua: parts[0].replace('R', ''),
+                    bloco: parts[1].replace('B', ''),
+                    prat: parts[2],
+                    andar: parts[3],
+                    apt: parts[4]
+                }
+            };
+        });
+
+        // Variáveis de Controle de Órbita 3D e Câmera
+        let currentMode = '2d';
+        let isDragging = false;
+        let startX, startY;
+        
+        const defaultRotX = 52;
+        const defaultRotZ = -38;
+        
+        let rotX = defaultRotX;
+        let rotZ = defaultRotZ;
+
+        // Função de alteração do modo (2D ou 3D)
+        function setMapMode(mode) {
+            currentMode = mode;
+            const viewport = document.getElementById('viewport-map');
+            const btn2d = document.getElementById('btn-2d');
+            const btn3d = document.getElementById('btn-3d');
+            const btnReset = document.getElementById('btn-reset-cam');
+            const hint = document.getElementById('control-hint');
+
+            if (mode === '3d') {
+                viewport.classList.remove('mode-2d');
+                viewport.classList.add('mode-3d');
+                btn3d.className = "px-3 py-1.5 rounded-md text-[11px] font-bold tracking-wider font-mono transition-all duration-200 bg-white text-indigo-600 shadow-sm border border-slate-200/50";
+                btn2d.className = "px-3 py-1.5 rounded-md text-[11px] font-bold tracking-wider font-mono transition-all duration-200 text-slate-400 hover:text-slate-600";
+                btnReset.classList.remove('hidden');
+                hint.innerText = "Dica: Clique e arraste o mouse livremente para orbitar e rotacionar!";
+                resetCamera();
+            } else {
+                viewport.classList.remove('mode-3d');
+                viewport.classList.add('mode-2d');
+                btn2d.className = "px-3 py-1.5 rounded-md text-[11px] font-bold tracking-wider font-mono transition-all duration-200 bg-white text-indigo-600 shadow-sm border border-slate-200/50";
+                btn3d.className = "px-3 py-1.5 rounded-md text-[11px] font-bold tracking-wider font-mono transition-all duration-200 text-slate-400 hover:text-slate-600";
+                btnReset.classList.add('hidden');
+                hint.innerText = "Modo ortogonal 2D habilitado para simplificação rápida.";
+                
+                const mapInner = document.getElementById('macro-map');
+                mapInner.style.transform = 'none';
+            }
+        }
+
+        // Reinicia a posição e rotação da câmera
+        function resetCamera() {
+            if (currentMode !== '3d') return;
+            rotX = defaultRotX;
+            rotZ = defaultRotZ;
+            applyTransformations();
+        }
+
+        function applyTransformations() {
+            const mapInner = document.getElementById('macro-map');
+            mapInner.style.transform = `rotateX(${rotX}deg) rotateZ(${rotZ}deg)`;
+        }
+
+        // Ouvintes de Evento do Mouse para rotação orbital livre
+        const mapViewport = document.getElementById('viewport-map');
+
+        mapViewport.addEventListener('mousedown', (e) => {
+            if (currentMode !== '3d') return;
+            isDragging = true;
+            startX = e.clientX;
+            startY = e.clientY;
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!isDragging || currentMode !== '3d') return;
+            const deltaX = e.clientX - startX;
+            const deltaY = e.clientY - startY;
+
+            rotZ += deltaX * 0.45;
+            rotX = Math.max(15, Math.min(85, rotX - deltaY * 0.45)); // Limites de inclinação saudáveis
+
+            startX = e.clientX;
+            startY = e.clientY;
+
+            applyTransformations();
+        });
+
+        window.addEventListener('mouseup', () => { isDragging = false; });
+
+        // Touch para Mobile / Tabletes
+        mapViewport.addEventListener('touchstart', (e) => {
+            if (currentMode !== '3d' || e.touches.length === 0) return;
+            isDragging = true;
+            startX = e.touches[0].clientX;
+            startY = e.touches[0].clientY;
+        });
+
+        window.addEventListener('touchmove', (e) => {
+            if (!isDragging || currentMode !== '3d' || e.touches.length === 0) return;
+            const deltaX = e.touches[0].clientX - startX;
+            const deltaY = e.touches[0].clientY - startY;
+
+            rotZ += deltaX * 0.45;
+            rotX = Math.max(15, Math.min(85, rotX - deltaY * 0.45));
+
+            startX = e.touches[0].clientX;
+            startY = e.touches[0].clientY;
+
+            applyTransformations();
+        });
+
+        window.addEventListener('touchend', () => { isDragging = false; });
+
+
+        // Montar o mapa Macro
+        function initMacroMap() {
+            const container = document.getElementById('ruas-container');
+            container.innerHTML = '';
+            
+            const ruas = ['1', '2', '3'];
+            const setores = [
+                { name: 'Impressoras', color: 'cyan' },
+                { name: 'Computadores', color: 'emerald' }
+            ];
+
+            ruas.forEach(rua => {
+                const ruaDiv = document.createElement('div');
+                ruaDiv.className = `flex gap-4 items-center bg-white/95 p-3 rounded-lg border border-slate-200 mb-4 shadow-sm relative`;
+                
+                // Label Rua
+                const ruaLabel = document.createElement('div');
+                ruaLabel.className = 'w-16 font-mono text-[11px] text-slate-500 font-bold';
+                ruaLabel.innerText = `RUA 0${rua}`;
+                ruaDiv.appendChild(ruaLabel);
+
+                // Setores
+                setores.forEach(setor => {
+                    const setorDiv = document.createElement('div');
+                    setorDiv.className = 'flex-1 grid grid-cols-2 gap-2 border border-slate-100 p-2 rounded bg-slate-50/50';
+                    
+                    // Lado A e Lado B da prateleira
+                    ['A', 'B'].forEach(lado => {
+                        const ladoDiv = document.createElement('div');
+                        ladoDiv.className = 'flex flex-col gap-1';
+                        
+                        const ladoLabel = document.createElement('div');
+                        ladoLabel.className = 'text-[8px] font-mono text-slate-400 font-bold';
+                        ladoLabel.innerText = `LADO ${lado}`;
+                        ladoDiv.appendChild(ladoLabel);
+
+                        // Blocos do Lado (1, 2, 3)
+                        const blocosContainer = document.createElement('div');
+                        blocosContainer.className = 'grid grid-cols-3 gap-1';
+
+                        for(let b = 1; b <= 3; b++) {
+                            const bId = `bloco-R${rua}-${setor.name}-${lado}-B${b}`;
+                            const bDiv = document.createElement('div');
+                            bDiv.id = bId;
+                            bDiv.className = `bloco-item text-[9px] font-mono font-bold text-center p-1 border border-slate-200 rounded bg-white text-slate-400 hover:border-slate-300`;
+                            bDiv.innerText = `B${b}`;
+                            blocosContainer.appendChild(bDiv);
+                        }
+
+                        ladoDiv.appendChild(blocosContainer);
+                        setorDiv.appendChild(ladoDiv);
+                    });
+
+                    ruaDiv.appendChild(setorDiv);
+                });
+
+                container.appendChild(ruaDiv);
+            });
+        }
+
+        // Montar a prateleira física Micro (4 níveis x 6 apartamentos)
+        function initRackGrid() {
+            const grid = document.getElementById('rack-grid');
+            grid.innerHTML = '';
+            
+            for (let andar = 4; andar >= 1; andar--) {
+                for (let apt = 1; apt <= 6; apt++) {
+                    const cell = document.createElement('div');
+                    const aptString = apt.toString().padStart(2, '0');
+                    cell.id = `rack-${andar}-${aptString}`;
+                    cell.className = 'rack-cell h-12 flex flex-col items-center justify-center rounded border border-slate-200 relative';
+                    
+                    cell.innerHTML = `
+                        <span class="text-[8px] font-mono font-semibold text-slate-400 absolute top-1 left-1">L${andar}</span>
+                        <div class="cell-content text-xs font-bold text-slate-800 mt-1"></div>
+                    `;
+                    grid.appendChild(cell);
+                }
+            }
+        }
+
+        // Realizar Busca
+        function doSearch(val) {
+            const dropdown = document.getElementById('resultsDropdown');
+            dropdown.innerHTML = '';
+
+            if (!val || val.trim().length === 0) {
+                dropdown.classList.add('hidden');
+                return;
+            }
+
+            const query = val.toLowerCase().trim();
+            const matches = processedItems.filter(item => item.searchKey.includes(query));
+
+            if (matches.length === 0) {
+                dropdown.innerHTML = '<div class="p-3 text-xs text-slate-400 font-mono">Nenhum endereço ou produto coincidente.</div>';
+            } else {
+                matches.forEach(item => {
+                    const div = document.createElement('div');
+                    div.className = 'p-3 hover:bg-indigo-50 cursor-pointer border-b border-slate-100 last:border-0 flex justify-between items-center text-xs transition-colors duration-150';
+                    div.innerHTML = `
+                        <div>
+                            <span class="font-bold text-slate-900 block">${item.brand}</span>
+                            <span class="text-[9px] font-bold text-slate-400 uppercase">${item.sector}</span>
+                        </div>
+                        <span class="font-mono text-indigo-600 bg-indigo-50 px-2 py-1 rounded border border-indigo-100 font-semibold shadow-sm text-[11px]">${item.address}</span>
+                    `;
+                    div.onclick = () => selectItem(item);
+                    dropdown.appendChild(div);
+                });
+            }
+
+            dropdown.classList.remove('hidden');
+        }
+
+        // Guardar item globalmente
+        let selectedItemGlobal = null;
+
+        // Selecionar o Item encontrado e gerar rota de navegação
+        function selectItem(item) {
+            selectedItemGlobal = item;
+            document.getElementById('searchInput').value = item.brand;
+            document.getElementById('resultsDropdown').classList.add('hidden');
+            
+            // Exibir Painel de detalhes e guias
+            document.getElementById('help-panel').classList.add('hidden');
+            document.getElementById('hud-panel').classList.remove('hidden');
+            document.getElementById('rack-overlay').classList.add('hidden');
+
+            // Preencher dados do HUD
+            document.getElementById('hud-name').innerText = item.brand;
+            document.getElementById('hud-sector').innerText = item.sector;
+            document.getElementById('hud-address').innerText = item.address;
+            
+            document.getElementById('dec-rua').innerText = `0${item.parsed.rua}`;
+            document.getElementById('dec-bloco').innerText = `0${item.parsed.bloco}`;
+            document.getElementById('dec-prat').innerText = item.parsed.prat;
+            document.getElementById('dec-andar').innerText = `${item.parsed.andar}º Nível`;
+            document.getElementById('dec-apt').innerText = item.parsed.apt;
+
+            document.getElementById('rack-sub').innerText = `RUA 0${item.parsed.rua} | BLOCO 0${item.parsed.bloco} | PRAT ${item.parsed.prat}`;
+
+            // --- 1. Atualizar Destaques no Mapa Macro ---
+            document.querySelectorAll('.bloco-item').forEach(el => {
+                el.classList.remove('bloco-highlight-cyan', 'bloco-highlight-emerald', 'text-white');
+                el.classList.add('bg-white', 'text-slate-400');
+            });
+
+            const targetMacroId = `bloco-R${item.parsed.rua}-${item.sector}-${item.parsed.prat}-B${item.parsed.bloco}`;
+            const targetMacroEl = document.getElementById(targetMacroId);
+            if (targetMacroEl) {
+                const colorClass = item.sector === 'Impressoras' ? 'bloco-highlight-cyan' : 'bloco-highlight-emerald';
+                targetMacroEl.classList.remove('bg-white', 'text-slate-400');
+                targetMacroEl.classList.add(colorClass, 'text-white');
+            }
+
+            // --- 2. Atualizar o Mapa Micro (Prateleira de Corte) ---
+            document.querySelectorAll('.rack-cell').forEach(el => {
+                el.classList.remove('apt-highlight');
+                el.querySelector('.cell-content').innerHTML = '';
+            });
+
+            const targetMicroId = `rack-${item.parsed.andar}-${item.parsed.apt}`;
+            const targetMicroEl = document.getElementById(targetMicroId);
+            if (targetMicroEl) {
+                targetMicroEl.classList.add('apt-highlight');
+                const emoji = item.sector === 'Impressoras' ? '🖨️' : '🖥️';
+                targetMicroEl.querySelector('.cell-content').innerHTML = `
+                    <div class="text-center animate-bounce">
+                        <span class="text-lg drop-shadow-sm">${emoji}</span>
+                        <p class="text-[8px] text-indigo-700 font-mono tracking-wider font-bold">${item.brand}</p>
+                    </div>
+                `;
+            }
+
+            // --- 3. Calcular Caminho Sincronizado ---
+            drawRouteToTarget(targetMacroEl, item);
+        }
+
+        // Função de mapeamento de coordenadas 2D relativas ao container 3D
+        function getCenterRelativeToParent(element, parent) {
+            let x = 0;
+            let y = 0;
+            let el = element;
+            while (el && el !== parent) {
+                x += el.offsetLeft;
+                y += el.offsetTop;
+                el = el.offsetParent;
+            }
+            // Adiciona metade da largura e altura para mirar no centro exato do bloco físico
+            x += element.offsetWidth / 2;
+            y += element.offsetHeight / 2;
+            return { x, y };
+        }
+
+        // Desenha a Rota diretamente no SVG interno (que rotaciona perfeitamente junto ao mapa)
+        function drawRouteToTarget(targetEl, item) {
+            if (!targetEl) return;
+
+            const container = document.getElementById('macro-map');
+            const operator = document.getElementById('marker-operator');
+            const svg = document.getElementById('routeSvg');
+            const path = document.getElementById('routePath');
+
+            // Redimensiona o viewBox do SVG de acordo com as proporções reais da planta (sem interferência do 3D)
+            const width = container.offsetWidth;
+            const height = container.offsetHeight;
+            svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+
+            // Localiza as coordenadas relativas internas (imunes a rotação)
+            const start = getCenterRelativeToParent(operator, container);
+            const end = getCenterRelativeToParent(targetEl, container);
+
+            // Cria um caminho de navegação ortogonal pelos corredores reais
+            // Sair do operador para o corredor de circulação
+            const midX1 = start.x + 35;
+            const midY1 = start.y;
+
+            // Subir até a altura (Y) do bloco desejado
+            const midX2 = midX1;
+            const midY2 = end.y;
+
+            // Construir vetor do caminho
+            const d = `M ${start.x} ${start.y} L ${midX1} ${midY1} L ${midX2} ${midY2} L ${end.x} ${end.y}`;
+            path.setAttribute('d', d);
+
+            // Gerar orientações textuais de suporte no HUD
+            generateDirectionsText(item);
+        }
+
+        // Recalcular a rota estática apenas se houver redimensionamento de janela (não em rotação de câmera!)
+        function triggerRouteUpdate() {
+            if (!selectedItemGlobal) return;
+            const targetMacroId = `bloco-R${selectedItemGlobal.parsed.rua}-${selectedItemGlobal.sector}-${selectedItemGlobal.parsed.prat}-B${selectedItemGlobal.parsed.bloco}`;
+            const targetMacroEl = document.getElementById(targetMacroId);
+            drawRouteToTarget(targetMacroEl, selectedItemGlobal);
+        }
+
+        window.addEventListener('resize', triggerRouteUpdate);
+
+        // Gera as instruções amigáveis passo a passo para o painel HUD
+        function generateDirectionsText(item) {
+            const instContainer = document.getElementById('route-instructions');
+            instContainer.innerHTML = '';
+
+            const passos = [];
+            
+            // Passo 1: Partida das Docas
+            passos.push(`
+                <div class="flex gap-2 items-start">
+                    <span class="text-indigo-600 font-bold font-mono">1.</span>
+                    <p>Parta do ponto de início do operador e avance para o <strong>corredor de circulação central</strong>.</p>
+                </div>
+            `);
+
+            // Passo 2: Decisão de Rua
+            const ruaName = item.parsed.rua;
+            let direcaoRuaText = "";
+            if (ruaName === '1') {
+                direcaoRuaText = "Vire à esquerda na <strong>Rua 01 (Setor de Impressoras)</strong> e siga o corredor.";
+            } else if (ruaName === '2') {
+                direcaoRuaText = "Vire à esquerda na <strong>Rua 02 (Setor de Impressoras)</strong> e avance pela fenda central.";
+            } else {
+                direcaoRuaText = "Caminhe para a direita até o corredor dos fundos, acessando a <strong>Rua 03 (Setor de Computadores)</strong>.";
+            }
+
+            passos.push(`
+                <div class="flex gap-2 items-start">
+                    <span class="text-indigo-600 font-bold font-mono">2.</span>
+                    <p>${direcaoRuaText}</p>
+                </div>
+            `);
+
+            // Passo 3: Encontrar Bloco e Lado
+            const ladoName = item.parsed.prat === 'A' ? 'A (Lado Esquerdo)' : 'B (Lado Direito)';
+            passos.push(`
+                <div class="flex gap-2 items-start">
+                    <span class="text-indigo-600 font-bold font-mono">3.</span>
+                    <p>Encontre o <strong>Bloco 0${item.parsed.bloco}</strong>. O item está na estante voltada para o <strong>Lado ${ladoName}</strong>.</p>
+                </div>
+            `);
+
+            // Passo 4: Coleta Vertical
+            passos.push(`
+                <div class="flex gap-2 items-start">
+                    <span class="text-amber-600 font-bold font-mono">➜</span>
+                    <p class="text-slate-600">No painel de corte frontal ao lado, verifique que o item <strong>${item.brand}</strong> está na prateleira nível <strong>L${item.parsed.andar}</strong>, gaveta <strong>${item.parsed.apt}</strong>.</p>
+                </div>
+            `);
+
+            instContainer.innerHTML = passos.join('<div class="border-t border-indigo-100 my-2"></div>');
+        }
+
+        // Inicializar os componentes visuais ao carregar a página
+        window.onload = () => {
+            initMacroMap();
+            initRackGrid();
+        };
+    </script>
+</body>
+</html>
